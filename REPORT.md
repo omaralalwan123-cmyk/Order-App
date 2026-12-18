@@ -1,34 +1,38 @@
-# Automated Testing Pipeline Report
+# تقرير خط أنابيب الاختبار الآلي (Automated Testing Pipeline)
 
-**Student ID:** 202310507
+**الرقم الجامعي:** 202310507
 
-## 1. First defect found, exposing test, and fix
-In `OrderService.java`, two defects violated the README business rules and were both exposed on the first `mvn clean test` run:
-- `zeroQuantityIsRejected` failed because `OrderService.checkout()` checked `if (quantity < 0)` instead of `if (quantity <= 0)`, so a quantity of `0` was accepted without throwing `IllegalArgumentException`.
-- `subtotalExactlyHundredHasNoDiscount` failed (`expected: <100.0> but was: <90.0>`) because `applyDiscount()` checked `if (subtotal >= 100)` instead of `if (subtotal > 100)`.
+## 1. أول عيب وجدته، الاختبار الذي كشفه، والإصلاح
+عند تشغيل `mvn clean test` لأول مرة، كشفت اختبارات الوحدة في `OrderServiceTest.java` عيبين داخل `OrderService.java` مخالفين لقواعد ملف `README.md`:
+- فشل اختبار `zeroQuantityIsRejected` لأن شرط الكمية كان `if (quantity < 0)`، فكان يسمح بمرور الكمية `0` دون رمي `IllegalArgumentException`.
+- فشل اختبار `subtotalExactlyHundredHasNoDiscount` (المتوقع `100.0` والفعلي `90.0`) لأن شرط الخصم كان `if (subtotal >= 100)` بدلاً من أن يكون أكبر من `100` تماماً.
 
-**Fix:** Changed both conditions to `if (quantity <= 0)` and `if (subtotal > 100)` in `OrderService.java`. After the fix, all 8 unit tests passed.
+**الإصلاح:** عدّلت الشرطين في `OrderService.java` إلى `if (quantity <= 0)` و `if (subtotal > 100)`، وبعدها نجحت جميع الاختبارات الثمانية.
 
-## 2. Fastest and slowest feedback levels
-- **Local runs:**
-  - Unit tests (`OrderServiceTest`, 8 tests): **0.788 s** (Maven total: **4.642 s**) — fastest
-  - API tests (`orders.spec.js`, 6 tests, backend already running): **896 ms**
-  - UI tests (`order-form.spec.js`, 2 tests, with Chromium): **4.0 s** — slowest
-- **GitHub Actions CI (green run #1):**
-  - `unit-tests`: **26 s** — fastest
-  - `api-tests`: **33 s**
-  - `ui-tests`: **54 s** — slowest
-  - Total pipeline duration: **2 m 28 s**
+## 2. أي مستوى كان الأسرع وأيها الأبطأ؟
+- **محلياً على جهازي:**
+  - اختبارات الوحدة (`OrderServiceTest` — 8 اختبارات): **`0.78 s`** (الوقت الإجمالي لـ Maven: **`4.64 s`**) — **الأسرع**.
+  - اختبارات الـ API (`orders.spec.js` — 6 اختبارات والخادم يعمل مسبقاً): **`89 ms`**.
+  - اختبارات الـ UI (`order-form.spec.js` — اختباران مع فتح Chromium): **`4s`** — **الأبطأ**.
+- **على GitHub Actions (أول تشغيل ناجح):**
+  - `unit-tests`: **`26 s`** — **الأسرع**.
+  - `api-tests`: **`33 s`**.
+  - `ui-tests`: **`54 s`** — **الأبطأ**.
+  - الزمن الإجمالي للـ Pipeline: **`2 m 28 s`**.
 
-## 3. Why UI tests run last (and what happens if reversed)
-UI tests are the slowest and heaviest level because they install Chromium and Linux dependencies, launch a real browser, start the Spring Boot backend, and interact with the rendered page. Running `unit-tests` and `api-tests` first lets the pipeline **fail fast** on cheaper checks. For example, when `/api/orders` was broken intentionally, `unit-tests` passed in **18 s**, `api-tests` failed in **19 s**, and `ui-tests` never started (**0 s**), finishing the whole run in **41 s**. Reversing the order would waste time installing Chromium and running browser tests before catching simple logic or API failures.
+## 3. لماذا تعمل اختبارات الـ UI في النهاية، وماذا يحدث لو عكسنا الترتيب؟
+تعمل اختبارات الـ UI في النهاية لأنها الأبطأ والأثقل؛ فهي تحتاج لتثبيت وتشغيل متصفح Chromium مع الخادم الخلفي. وضع اختبارات الـ Unit والـ API قبلها يجعلنا نكتشف الأخطاء بسرعة وبأقل تكلفة دون إضاعة الوقت (Fail Fast).
 
-## 4. What had to change so tests run on the pipeline
-Locally, the backend was started manually on `http://localhost:8080` and Chromium was already cached. On GitHub Actions (`.github/workflows/ci.yml`), each job runs on a clean Ubuntu VM, so we had to:
-- Check out the repo and install Java 25 (with Maven cache) and Node 22 (with npm cache).
-- Install Playwright packages with `npm ci` and Chromium with OS dependencies via `npx playwright install --with-deps chromium`.
-- Start `mvn spring-boot:run` in the background and poll `http://localhost:8080/` with `curl -sf` until the server responds before running Playwright API/UI tests.
-- Upload `e2e/playwright-report` as an artifact when `ui-tests` fails (`if: failure()`).
+فمثلاً، عند كسر مسار `/api/orders` عمداً، توقف التشغيل في **`41 s`** لأن `api-tests` فشلت ولم تبدأ `ui-tests` أبداً (**`0 s`**).
 
-## 5. An unexpected failure and its cause
-On the very first GitHub Actions run, `unit-tests` failed before running any tests because Maven Central returned **HTTP `429 Too Many Requests`** while downloading `spring-boot-starter-parent:3.5.0` from the shared runner IP. Re-running the workflow on a fresh runner resolved the rate limit and all three jobs turned green. Locally, Windows PowerShell's `Set-Content -Encoding UTF8` also added a UTF-8 BOM (`\ufeff`) at the start of `OrderServiceTest.java`, causing a compilation error until the file was rewritten without BOM.
+لو عكسنا الترتيب:
+- **عند وجود خطأ:** سيزيد وقت الانتظار لأن خط الأنابيب سيبدأ بتثبيت وتشغيل المتصفح (`~54 s`) لاكتشاف أخطاء كان يمكن كشفها أسرع بكثير في الـ Unit أو الـ API.
+- **عند نجاح كل الاختبارات:** لن يتغير الوقت الإجمالي كثيراً لأن المهام الثلاث ستعمل جميعها على أي حال.
+
+## 4. ما الذي احتجت لتعديله حتى تعمل الاختبارات على الـ Pipeline؟
+محلياً كنت أشغّل backend يدوياً على المنفذ `8080` وكان متصفح Chromium مثبّتاً مسبقاً على جهازي، بينما تبدأ كل مهمة على GitHub Actions في بيئة Ubuntu نظيفة وفارغة. لذلك اضطررت لإعداد خط الأنابيب ليقوم بتجهيز بيئة Java 25 و Node 22 تلقائياً، وتثبيت اعتماديات Playwright ومتصفح Chromium مع مكتبات النظام الخاصة به، وتشغيل backend في الخلفية والانتظار حتى يصبح جاهزاً للاستجابة قبل بدء اختبارات الـ API والـ UI. كما أضفت رفع تقرير Playwright HTML تلقائياً في حال فشل اختبارات الواجهة حتى أتمكن من فحص سبب الفشل بسهولة.
+## 5. اختبار فشل لسبب غير متوقع، وما السبب؟
+في أول تشغيل على GitHub Actions، فشلت مهمة `unit-tests` قبل تنفيذ أي اختبار لأن مستودع **Maven Central** أعاد الخطأ **`429 Too Many Requests`** أثناء تحميل `spring-boot-starter-parent:3.5.0` من عنوان IP مشترك على GitHub runners. بعد إعادة التشغيل (`Re-run all jobs`) على خادم جديد نجح التشغيل بالكامل
+
+
+[images/error-429.png]
